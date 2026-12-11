@@ -1,16 +1,22 @@
-# This workflows will upload a Python Package using Twine when a release is created
-# For more information see: https://help.github.com/en/actions/language-and-framework-guides/using-python-with-github-actions#publishing-to-package-registries
+# Uploads the package to PyPI when a release is published, through PyPI trusted publishing:
+# PyPI trusts this workflow (bondhome/bond-async, python-publish.yml) and accepts the job's
+# OpenID Connect token, so no PyPI credential is stored in the repository.
+# https://docs.pypi.org/trusted-publishers/
 
 name: Upload Python Package
 
 on:
   release:
-    types: [created]
+    # "published", not "created": a release drafted first and published later must upload too.
+    types: [published]
 
 jobs:
   deploy:
 
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write  # the OIDC token PyPI trusted publishing exchanges for an upload token
 
     steps:
     - uses: actions/checkout@v4
@@ -18,15 +24,11 @@ jobs:
       uses: actions/setup-python@v5
       with:
         python-version: '3.12'
-    - name: Install dependencies
+    - name: Build
       run: |
         python -m pip install --upgrade pip
         pip install build twine
-    - name: Build and publish
-      env:
-        TWINE_USERNAME: ${{ secrets.PYPI_USERNAME }}
-        TWINE_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
-      run: |
         python -m build
         twine check dist/*
-        twine upload dist/*
+    - name: Publish to PyPI
+      uses: pypa/gh-action-pypi-publish@release/v1
