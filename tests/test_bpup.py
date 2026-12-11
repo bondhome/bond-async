@@ -211,3 +211,64 @@ async def test_start_bpup(transport):
         stop = await start_bpup("127.0.0.1", bpup_subscriptions)
 
     stop()
+
+
+@pytest.mark.parametrize(
+    "datagram",
+    [
+        # More digits than sys.get_int_max_str_digits() (4300 by default): ValueError.
+        b'{"B":"KNKSADE42149","t":"devices/1/state","s":200,"b":{"x":' + b"9" * 5000 + b"}}",
+        # Invalid UTF-8: UnicodeDecodeError, a ValueError.
+        b'{"B":"KNKSADE42149","t":"devices/1/state","s":200,"b":{"x":"\xff"}}',
+        # Not JSON, and rejected as orjson rejected them.
+        b'{"B":"KNKSADE42149","t":"devices/1/state","s":200,"b":{"position":NaN}}',
+        b'{"B":"KNKSADE42149","t":"devices/1/state","s":200,"b":{"position":Infinity}}',
+        b'{"B":"KNKSADE42149","t":"devices/1/state","s":200,"b":{"position":-Infinity}}',
+    ],
+    ids=["too-many-digits", "invalid-utf8", "nan", "infinity", "minus-infinity"],
+)
+@pytest.mark.asyncio
+async def test_protocol_rejected_datagram_is_logged_not_raised(transport, caplog, datagram):
+    bpup_subscriptions = BPUPSubscriptions()
+    callback = MagicMock()
+    bpup_subscriptions.subscribe("1", callback)
+    bpup_protocol = BPUProtocol(bpup_subscriptions)
+    bpup_protocol.connection_made(transport)
+
+    bpup_protocol.datagram_received(datagram, MOCK_ADDR)
+
+    assert "Failed to process BPUP message" in caplog.text
+    callback.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_protocol_deeply_nested_datagram_is_logged_not_raised(transport, caplog):
+    # How deep json must nest before RecursionError depends on the Python version
+    # (from about 2,000 on 3.9-3.11 to none at 32,000 on 3.14), so the parser is
+    # made to raise it here.
+    bpup_subscriptions = BPUPSubscriptions()
+    bpup_protocol = BPUProtocol(bpup_subscriptions)
+    bpup_protocol.connection_made(transport)
+
+    with patch("bond_async.bpup.loads", side_effect=RecursionError("too deep")):
+        bpup_protocol.datagram_received(b"[" * 100 + b"]" * 100, MOCK_ADDR)
+
+    assert "Failed to process BPUP message" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_protocol_valid_datagram_reaches_subscriber(transport):
+    # The control for the rejected datagrams above: the same message with a valid value is delivered.
+    bpup_subscriptions = BPUPSubscriptions()
+    callback = MagicMock()
+    bpup_subscriptions.subscribe("1", callback)
+    bpup_protocol = BPUProtocol(bpup_subscriptions)
+    bpup_protocol.connection_made(transport)
+
+    bpup_protocol.datagram_received(
+        b'{"B":"KNKSADE42149","t":"devices/1/state","s":200,"b":{"position":' + b"9" * 4300 + b"}}\n",
+        MOCK_ADDR,
+    )
+
+    callback.assert_called_once()
+    assert callback.call_args[0][0]["b"]["position"] == int("9" * 4300)

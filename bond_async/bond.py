@@ -8,6 +8,7 @@ from aiohttp import ClientSession, ClientTimeout
 from aiohttp.client_exceptions import ClientOSError, ServerDisconnectedError
 
 from bond_async.bond_type import BondType
+from .json_codec import loads
 from .action import Action
 from .requestor_uuid import RequestorUUID
 
@@ -171,7 +172,7 @@ class Bond:
                     f"http://{self._host}{path}", **self._api_kwargs
             ) as response:
                 response.raise_for_status()
-                return await response.json()
+                return await response.json(loads=loads)
 
         return await self.__call(get)
 

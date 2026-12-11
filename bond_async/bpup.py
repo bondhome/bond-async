@@ -1,10 +1,11 @@
 """Bond BPUP wrapper."""
 
 import asyncio
-import json
 import logging
 import time
 from typing import Any, Callable, Dict, List, Optional, cast
+
+from .json_codec import loads
 
 
 BPUP_INIT_PUSH_MESSAGE = b"\n"
@@ -82,8 +83,10 @@ class BPUProtocol(asyncio.Protocol):
         """Process incoming state changes."""
         _LOGGER.debug("%s: BPUP message: %s", addr, data)
         try:
-            self.bpup_subscriptions.notify(json.loads(data.decode().rstrip("\n")))
-        except json.JSONDecodeError as ex:
+            self.bpup_subscriptions.notify(loads(data.decode().rstrip("\n")))
+        # ValueError covers invalid UTF-8, invalid JSON and integers past
+        # sys.get_int_max_str_digits(); RecursionError covers deep nesting.
+        except (ValueError, RecursionError) as ex:
             _LOGGER.warning(
                 "%s: Failed to process BPUP message: %s: %s", addr, data, ex
             )
