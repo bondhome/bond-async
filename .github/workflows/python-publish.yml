@@ -2,6 +2,11 @@
 # PyPI trusts this workflow (bondhome/bond-async, python-publish.yml) and accepts the job's
 # OpenID Connect token, so no PyPI credential is stored in the repository.
 # https://docs.pypi.org/trusted-publishers/
+#
+# Two jobs, as PyPA's guide lays it out: "Keep the build job separate from the publishing jobs."
+# The build job runs the project's build code and never holds the OIDC token; only the publish
+# job, which downloads the built files and uploads them, may request it.
+# https://packaging.python.org/en/latest/guides/publishing-package-distribution-releases-using-github-actions-ci-cd-workflows/
 
 name: Upload Python Package
 
@@ -10,25 +15,47 @@ on:
     # "published", not "created": a release drafted first and published later must upload too.
     types: [published]
 
-jobs:
-  deploy:
+permissions:
+  contents: read
 
+jobs:
+  build:
+    name: Build distributions
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write  # the OIDC token PyPI trusted publishing exchanges for an upload token
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
         python-version: '3.12'
-    - name: Build
+    - name: Build and check
       run: |
         python -m pip install --upgrade pip
         pip install build twine
         python -m build
         twine check dist/*
+    - name: Store the distributions
+      uses: actions/upload-artifact@v5
+      with:
+        name: python-package-distributions
+        path: dist/
+        if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write  # the OIDC token PyPI trusted publishing exchanges for an upload token
+
+    steps:
+    - name: Download the distributions
+      uses: actions/download-artifact@v6
+      with:
+        name: python-package-distributions
+        path: dist/
     - name: Publish to PyPI
       uses: pypa/gh-action-pypi-publish@release/v1
