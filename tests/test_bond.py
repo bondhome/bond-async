@@ -521,3 +521,17 @@ async def test_set_bluelight_brightness(bond: Bond):
             callback=callback,
         )
         await bond.set_bluelight_brightness(50)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("constant", ["NaN", "Infinity", "-Infinity"])
+async def test_get_rejects_non_json_constants(bond: Bond, constant: str):
+    """NaN and Infinity are not JSON; they are refused, as orjson refused them."""
+    with aioresponses() as response:
+        response.get(
+            "http://test-host/v2/devices/device-1",
+            body='{"position": %s}' % constant,
+            content_type="application/json",
+        )
+        with pytest.raises(ValueError):
+            await bond.device("device-1")
