@@ -5,7 +5,8 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional, cast
 
-import orjson
+from .json_codec import loads
+
 
 BPUP_INIT_PUSH_MESSAGE = b"\n"
 BPUP_PORT = 30007
@@ -82,8 +83,10 @@ class BPUProtocol(asyncio.Protocol):
         """Process incoming state changes."""
         _LOGGER.debug("%s: BPUP message: %s", addr, data)
         try:
-            self.bpup_subscriptions.notify(orjson.loads(data.decode().rstrip("\n")))
-        except orjson.JSONDecodeError as ex:
+            self.bpup_subscriptions.notify(loads(data.decode().rstrip("\n")))
+        # ValueError covers invalid UTF-8, invalid JSON and integers past
+        # sys.get_int_max_str_digits(); RecursionError covers deep nesting.
+        except (ValueError, RecursionError) as ex:
             _LOGGER.warning(
                 "%s: Failed to process BPUP message: %s: %s", addr, data, ex
             )
