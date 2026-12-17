@@ -12,7 +12,7 @@ README = (HERE / "README.md").read_text()
 
 setup(
     name="bond_async",
-    version="0.2.3",
+    version="0.3.0",
     packages=find_packages(exclude=['tests']),
 
     author="Olibra LLC",
