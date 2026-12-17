@@ -34,12 +34,14 @@ class FakeBridge:
     and response parser, so they need no mocking library that patches
     aiohttp internals. A test registers a response with respond(), points a
     Bond at host, and checks what the bridge received in requests. A
-    request with no registered response gets 404.
+    request with no registered response gets 404. Responses registered
+    for the same method and path are given in turn, and the last one
+    again for every request after it.
     """
 
     def __init__(self) -> None:
         self.requests: List[RecordedRequest] = []
-        self._responses: Dict[Tuple[str, str], _Response] = {}
+        self._responses: Dict[Tuple[str, str], List[_Response]] = {}
         self._server = RawTestServer(self._handle)
 
     async def __aenter__(self) -> "FakeBridge":
@@ -64,13 +66,13 @@ class FakeBridge:
             status: int = 200,
             delay: float = 0,
     ) -> None:
-        """Answer method on path with payload encoded as JSON, or with body as given.
+        """Queue an answer to method on path: payload encoded as JSON, or body as given.
 
         With delay, wait that many seconds before answering.
         """
         if payload is not None:
             body = json.dumps(payload)
-        self._responses[(method.upper(), path)] = _Response(status, body, delay)
+        self._responses.setdefault((method.upper(), path), []).append(_Response(status, body, delay))
 
     async def _handle(self, request: web.BaseRequest) -> web.Response:
         raw = await request.read()
@@ -80,9 +82,10 @@ class FakeBridge:
             headers=CIMultiDict(request.headers),
             json=json.loads(raw) if raw else None,
         ))
-        response = self._responses.get((request.method, request.path))
-        if response is None:
+        queue = self._responses.get((request.method, request.path))
+        if not queue:
             return web.Response(status=404)
+        response = queue.pop(0) if len(queue) > 1 else queue[0]
         await asyncio.sleep(response.delay)
         return web.Response(
             status=response.status,

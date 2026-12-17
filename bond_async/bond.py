@@ -1,7 +1,9 @@
 """Bond Local API wrapper."""
+import asyncio
+import contextlib
 import random
 import uuid
-from typing import Any, Awaitable, Callable, List, Optional, TypeVar
+from typing import Any, Awaitable, Callable, Dict, List, Optional, TypeVar
 
 from aiohttp import ClientSession, ClientTimeout
 from aiohttp.client_exceptions import ClientOSError, ServerDisconnectedError
@@ -120,6 +122,108 @@ class Bond:
             await self.__patch(f"/v2/groups/{group_id}/state", action.argument)
         else:
             await self.__put(f"/v2/groups/{group_id}/actions/{action.name}", action.argument)
+
+    async def signal_scan_start(
+            self,
+            freq: Optional[int] = None,
+            modulation: Optional[str] = None,
+            deviation: Optional[int] = None,
+    ) -> None:
+        """Start scanning for an RF or IR signal. Bond Bridge only.
+
+        freq is in kHz; without it the Bridge scans all RF frequencies (38
+        scans IR). modulation is "OOK" (the default) or "GFSK", which needs
+        deviation. Raises ClientResponseError (400) if a scan is running.
+        """
+        body: Dict[str, Any] = {}
+        if freq is not None:
+            body["freq"] = freq
+        if modulation is not None:
+            body["modulation"] = modulation
+        if deviation is not None:
+            body["deviation"] = deviation
+        await self.__put("/v2/signal/scan", body)
+
+    async def signal_scan_status(self) -> dict:
+        """Return the progress of the current or last scan: running, success, progress, freq, modulation."""
+        return await self.__get("/v2/signal/scan")
+
+    async def signal_scan_stop(self) -> None:
+        """Stop the scan and discard its result."""
+        await self.__request("DELETE", "/v2/signal/scan")
+
+    async def signal_scan_result(self) -> Optional[dict]:
+        """Return the signal the last scan found, or None if it found none (yet).
+
+        The signal has the fields signal_transmit takes: freq, bps, reps,
+        modulation, deviation, encoding and data.
+        """
+        return await self.__get("/v2/signal/scan/signal")
+
+    async def scan_for_signal(
+            self,
+            freq: Optional[int] = None,
+            modulation: Optional[str] = None,
+            deviation: Optional[int] = None,
+            *,
+            poll_interval: float = 1.0,
+    ) -> Optional[dict]:
+        """Scan, wait for the scan to end, and return the signal found, or None.
+
+        The Bridge ends a scan that finds nothing by itself. To give up
+        sooner, cancel this call (with asyncio.wait_for, for example): the
+        scan is then stopped on the Bridge.
+        """
+        await self.signal_scan_start(freq, modulation, deviation)
+        try:
+            status = await self.signal_scan_status()
+            while status["running"]:
+                await asyncio.sleep(poll_interval)
+                status = await self.signal_scan_status()
+        except BaseException:
+            # Leave no scan running behind a caller that gave up. Stopping is
+            # best effort: the error that got us here is the one to report.
+            with contextlib.suppress(Exception):
+                await self.signal_scan_stop()
+            raise
+        if not status["success"]:
+            return None
+        return await self.signal_scan_result()
+
+    async def signal_transmit(
+            self,
+            *,
+            freq: int,
+            data: str,
+            bps: int,
+            reps: int = 1,
+            encoding: Optional[str] = None,
+            modulation: Optional[str] = None,
+            deviation: Optional[int] = None,
+    ) -> None:
+        """Transmit an RF or IR signal from the Bridge, not tied to a device. Bond Bridge only.
+
+        freq is in kHz (below 1000 is IR). encoding is "cq" (the Bridge's
+        default) or "hex"; modulation is "OOK" (the default) or "GFSK". A
+        signal from signal_scan_result can be passed as keyword arguments:
+        signal_transmit(**signal).
+        """
+        body: Dict[str, Any] = {"freq": freq, "data": data, "bps": bps, "reps": reps}
+        if encoding is not None:
+            body["encoding"] = encoding
+        if modulation is not None:
+            body["modulation"] = modulation
+        if deviation is not None:
+            body["deviation"] = deviation
+        await self.__put("/v2/signal/tx", body)
+
+    async def signal_transmit_scanned(self) -> None:
+        """Transmit the signal the last scan found."""
+        await self.__put("/v2/signal/tx", {"use_scan": True})
+
+    async def signal_transmit_cancel(self) -> None:
+        """Stop the transmission in progress, and drop any queued transmissions and scans."""
+        await self.__request("DELETE", "/v2/signal/tx")
 
     async def __get(self, path: str) -> Any:
         return await self.__request("GET", path, parse=True)
