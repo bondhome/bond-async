@@ -14,6 +14,8 @@ setup(
     name="bond_async",
     version="0.3.0",
     packages=find_packages(exclude=['tests']),
+    # PEP 561: tells type checkers such as mypy to use the package's annotations.
+    package_data={"bond_async": ["py.typed"]},
 
     author="Olibra LLC",
     author_email="mobiledev@olibra.io",
@@ -42,6 +44,7 @@ setup(
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3.14",
-        "Topic :: Home Automation"
+        "Topic :: Home Automation",
+        "Typing :: Typed"
     ]
 )

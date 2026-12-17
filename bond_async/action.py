@@ -122,7 +122,9 @@ class Action:
         else:
             self._argument = {} if argument is None else {"argument": argument}
 
-    def __eq__(self, other: "Action"):
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Action):
+            return NotImplemented
         return self.name == other.name and self.argument == other.argument
 
     @staticmethod

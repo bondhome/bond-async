@@ -48,6 +48,11 @@ jobs:
         flake8 bond_async tests --count --select=E9,F63,F7,F82 --show-source --statistics
         # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
         flake8 bond_async tests --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+    - name: Type-check with mypy
+      run: |
+        # bond_async ships py.typed, so its annotations must hold.
+        pip install mypy
+        mypy bond_async
     - name: Test with pytest
       run: |
         pytest --cov-report term-missing --cov-report=xml --cov=bond_async
