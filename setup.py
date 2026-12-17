@@ -22,8 +22,11 @@ setup(
     long_description_content_type="text/markdown",
     keywords="bond local api async",
 
+    # aiohttp 3.14.4 is the first release with fixes for all the advisories
+    # that reach the aiohttp client, and aiohttp 3.14 requires Python 3.10.
+    python_requires=">=3.10",
     install_requires=[
-        "aiohttp>=3.6.1"
+        "aiohttp>=3.14.4"
     ],
 
     url="https://github.com/bondhome/bond-async",
@@ -32,7 +35,13 @@ setup(
         "Intended Audience :: Developers",
         "License :: OSI Approved :: MIT License",
         "Operating System :: OS Independent",
-        "Programming Language :: Python :: 3.7",
+        "Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3 :: Only",
+        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
+        "Programming Language :: Python :: 3.14",
         "Topic :: Home Automation"
     ]
 )
