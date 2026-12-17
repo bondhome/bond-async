@@ -62,6 +62,21 @@ async def main():
 
 
 if __name__ == '__main__':
-    loop = asyncio.get_event_loop()
-    loop.run_until_complete(main())
+    asyncio.run(main())
 ```
+
+### Scanning and transmitting signals (Bond Bridge only)
+
+```python3
+# Scan at 433.92 MHz for up to 30 s; None if no signal was found.
+signal = await asyncio.wait_for(bond.scan_for_signal(freq=433920), timeout=30)
+
+if signal:
+    # Send it again, as found...
+    await bond.signal_transmit(**signal)
+    # ...or the signal the last scan found, without fetching it.
+    await bond.signal_transmit_scanned()
+```
+
+`signal_scan_start`, `signal_scan_status`, `signal_scan_result` and `signal_scan_stop`
+call each scan endpoint on its own; `signal_transmit_cancel` stops a transmission.
