@@ -1,5 +1,7 @@
 """Unit tests for Bond API wrapper."""
 
+import asyncio
+
 import pytest
 from aiohttp import ClientSession, ClientTimeout
 
@@ -19,6 +21,15 @@ async def test_optional_overrides(bridge: FakeBridge):
         bridge.respond("GET", "/v2/sys/version", payload={"some": "version"})
         actual = await bond.version()
         assert actual == {"some": "version"}
+
+
+@pytest.mark.asyncio
+async def test_timeout_applies(bridge: FakeBridge):
+    """Tests that a request slower than the given timeout fails."""
+    bond = Bond(bridge.host, "test-token", timeout=ClientTimeout(total=0.1))
+    bridge.respond("GET", "/v2/sys/version", payload={"some": "version"}, delay=1)
+    with pytest.raises(asyncio.TimeoutError):
+        await bond.version()
 
 
 @pytest.mark.asyncio

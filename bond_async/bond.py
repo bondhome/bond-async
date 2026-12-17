@@ -1,8 +1,7 @@
 """Bond Local API wrapper."""
 import random
 import uuid
-from typing import Any, Callable, List, Optional
-from xmlrpc.client import Boolean
+from typing import Any, Awaitable, Callable, List, Optional, TypeVar
 
 from aiohttp import ClientSession, ClientTimeout
 from aiohttp.client_exceptions import ClientOSError, ServerDisconnectedError
@@ -11,6 +10,8 @@ from bond_async.bond_type import BondType
 from .json_codec import loads
 from .action import Action
 from .requestor_uuid import RequestorUUID
+
+_T = TypeVar("_T")
 
 
 class Bond:
@@ -32,9 +33,8 @@ class Bond:
         self._requestor_uuid = requestor_uuid
         self._session_uuid = uuid.uuid4().hex[:4]
         self._host = host
-        self._api_kwargs = {"headers": {"BOND-Token": token}}
-        if timeout:
-            self._api_kwargs["timeout"] = timeout
+        self._token = token
+        self._timeout = timeout
         self._session = session
 
     async def version(self) -> dict:
@@ -84,33 +84,11 @@ class Bond:
     async def action(self, device_id: str, action: Action) -> None:
         """Execute given action for a given device."""
         if action.name == Action.SET_STATE_BELIEF:
-            path = f"/v2/devices/{device_id}/state"
-
-            async def patch(session: ClientSession) -> None:
-                self._api_kwargs["headers"]["BOND-UUID"] = self.__create_message_id()
-                async with session.patch(
-                        f"http://{self._host}{path}",
-                        **self._api_kwargs,
-                        json=action.argument,
-                ) as response:
-                    response.raise_for_status()
-
-            await self.__call(patch)
+            await self.__patch(f"/v2/devices/{device_id}/state", action.argument)
         else:
-            path = f"/v2/devices/{device_id}/actions/{action.name}"
+            await self.__put(f"/v2/devices/{device_id}/actions/{action.name}", action.argument)
 
-            async def put(session: ClientSession) -> None:
-                self._api_kwargs["headers"]["BOND-UUID"] = self.__create_message_id()
-                async with session.put(
-                        f"http://{self._host}{path}",
-                        **self._api_kwargs,
-                        json=action.argument,
-                ) as response:
-                    response.raise_for_status()
-
-            await self.__call(put)
-
-    async def supports_groups(self) -> Boolean:
+    async def supports_groups(self) -> bool:
         """Return 'True' if the Bond supports the Groups feature."""
         json = await self.__get("/v2/")
         return "groups" in json
@@ -139,68 +117,45 @@ class Bond:
     async def group_action(self, group_id: str, action: Action) -> None:
         """Execute given action for a given group."""
         if action.name == Action.SET_STATE_BELIEF:
-            path = f"/v2/groups/{group_id}/state"
-
-            async def patch(session: ClientSession) -> None:
-                self._api_kwargs["headers"]["BOND-UUID"] = self.__create_message_id()
-                async with session.patch(
-                        f"http://{self._host}{path}",
-                        **self._api_kwargs,
-                        json=action.argument,
-                ) as response:
-                    response.raise_for_status()
-
-            await self.__call(patch)
+            await self.__patch(f"/v2/groups/{group_id}/state", action.argument)
         else:
-            path = f"/v2/groups/{group_id}/actions/{action.name}"
+            await self.__put(f"/v2/groups/{group_id}/actions/{action.name}", action.argument)
 
-            async def put(session: ClientSession) -> None:
-                self._api_kwargs["headers"]["BOND-UUID"] = self.__create_message_id()
-                async with session.put(
-                        f"http://{self._host}{path}",
-                        **self._api_kwargs,
-                        json=action.argument,
-                ) as response:
-                    response.raise_for_status()
+    async def __get(self, path: str) -> Any:
+        return await self.__request("GET", path, parse=True)
 
-            await self.__call(put)
+    async def __patch(self, path: str, json: Any) -> None:
+        await self.__request("PATCH", path, json=json)
 
-    async def __get(self, path) -> dict:
-        async def get(session: ClientSession) -> dict:
-            self._api_kwargs["headers"]["BOND-UUID"] = self.__create_message_id()
-            async with session.get(
-                    f"http://{self._host}{path}", **self._api_kwargs
+    async def __put(self, path: str, json: Any) -> None:
+        await self.__request("PUT", path, json=json)
+
+    async def __request(self, method: str, path: str, *, json: Any = None, parse: bool = False) -> Any:
+        """Send one request to the Bond and raise on an error status.
+
+        With parse, return the JSON body, or None for a response with no
+        content (204).
+        """
+        async def request(session: ClientSession) -> Any:
+            headers = {"BOND-Token": self._token, "BOND-UUID": self.__create_message_id()}
+            # The session's own timeout when none was given: timeout=None
+            # would mean no timeout at all.
+            timeout = self._timeout if self._timeout is not None else session.timeout
+            async with session.request(
+                    method,
+                    f"http://{self._host}{path}",
+                    headers=headers,
+                    json=json,
+                    timeout=timeout,
             ) as response:
                 response.raise_for_status()
+                if not parse or response.status == 204:
+                    return None
                 return await response.json(loads=loads)
 
-        return await self.__call(get)
+        return await self.__call(request)
 
-    async def __patch(self, path, json) -> None:
-        async def patch(session: ClientSession) -> None:
-            self._api_kwargs["headers"]["BOND-UUID"] = self.__create_message_id()
-            async with session.patch(
-                f"http://{self._host}{path}",
-                **self._api_kwargs,
-                json=json,
-            ) as response:
-                response.raise_for_status()
-
-        await self.__call(patch)
-
-    async def __put(self, path, json) -> None:
-        async def put(session: ClientSession) -> None:
-            self._api_kwargs["headers"]["BOND-UUID"] = self.__create_message_id()
-            async with session.put(
-                f"http://{self._host}{path}",
-                **self._api_kwargs,
-                json=json,
-            ) as response:
-                response.raise_for_status()
-
-        await self.__call(put)
-
-    async def __call(self, handler: Callable[[ClientSession], Any]):
+    async def __call(self, handler: Callable[[ClientSession], Awaitable[_T]]) -> _T:
         if not self._session:
             async with ClientSession() as request_session:
                 return await handler(request_session)

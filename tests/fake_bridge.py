@@ -1,5 +1,6 @@
 """A fake Bond bridge for the HTTP client tests."""
 
+import asyncio
 import json
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
@@ -23,6 +24,7 @@ class RecordedRequest:
 class _Response:
     status: int
     body: Optional[str]
+    delay: float
 
 
 class FakeBridge:
@@ -60,11 +62,15 @@ class FakeBridge:
             payload: Any = None,
             body: Optional[str] = None,
             status: int = 200,
+            delay: float = 0,
     ) -> None:
-        """Answer method on path with payload encoded as JSON, or with body as given."""
+        """Answer method on path with payload encoded as JSON, or with body as given.
+
+        With delay, wait that many seconds before answering.
+        """
         if payload is not None:
             body = json.dumps(payload)
-        self._responses[(method.upper(), path)] = _Response(status, body)
+        self._responses[(method.upper(), path)] = _Response(status, body, delay)
 
     async def _handle(self, request: web.BaseRequest) -> web.Response:
         raw = await request.read()
@@ -77,6 +83,7 @@ class FakeBridge:
         response = self._responses.get((request.method, request.path))
         if response is None:
             return web.Response(status=404)
+        await asyncio.sleep(response.delay)
         return web.Response(
             status=response.status,
             text=response.body,
