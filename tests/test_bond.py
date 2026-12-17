@@ -140,6 +140,31 @@ async def test_device_state(bond: Bond, bridge: FakeBridge):
 
 
 @pytest.mark.asyncio
+async def test_device_commands(bond: Bond, bridge: FakeBridge):
+    """Tests API to get a list of a device's command IDs."""
+    bridge.respond(
+        "GET",
+        "/v2/devices/device-1/commands",
+        payload={
+            "_": "7fc1e84b",
+            "3b20f300": {"_": "9a5e1136"},
+            "4ad874d2": {"_": "84819a9f"},
+        },
+    )
+    actual = await bond.device_commands("device-1")
+    assert actual == ["3b20f300", "4ad874d2"]
+
+
+@pytest.mark.asyncio
+async def test_device_command_details(bond: Bond, bridge: FakeBridge):
+    """Tests API to get a device command's details."""
+    command = {"name": "Light", "action": "SetSpeed", "argument": 3, "icon": "speed_3"}
+    bridge.respond("GET", "/v2/devices/device-1/commands/3b20f300", payload=command)
+    actual = await bond.device_command_details("device-1", "3b20f300")
+    assert actual == command
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("action, method, subpath, body", ACTION_CASES)
 async def test_action(bond: Bond, bridge: FakeBridge, action: Action, method: str, subpath: str, body: dict):
     """Tests that a device action makes the right request to the API."""
